@@ -1969,7 +1969,7 @@ def retrieve_and_answer(query: str, max_results: int = 5, course_id: str = None)
             # Filter to course
             course_media = [
                 m for m in app_state.media_transcripts.values()
-                if m.get('course_id') == course_id or course_id is None
+                if str(m.get('course_id')) == str(course_id) or course_id is None
             ]
             
             if course_media:
@@ -2029,7 +2029,7 @@ def retrieve_and_answer(query: str, max_results: int = 5, course_id: str = None)
             for doc in search_results:
                 doc_course_id = doc.metadata.get('course_id') if hasattr(doc, 'metadata') else None
                 # Strict course isolation: only include chunks from the requested course
-                if doc_course_id == course_id:
+                if str(doc_course_id) == str(course_id):
                     filtered_results.append(doc)
 
             search_results = filtered_results
