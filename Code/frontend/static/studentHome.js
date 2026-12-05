@@ -7,6 +7,8 @@ const state = {
     chart: null
 };
 
+const API_BASE = 'https://vta-cluster.tail999a12.ts.net';
+
 const els = {
     greeting: document.getElementById('dashGreeting'),
     greetingName: document.getElementById('greetingName'),
@@ -30,7 +32,7 @@ const els = {
 // ── Session ────────────────────────────────────────────────
 async function checkSession() {
     try {
-        const response = await fetch('/auth/me');
+        const response = await fetch(`${API_BASE}/auth/me`);
         if (!response.ok) {
             window.location.href = '/login';
             return false;
@@ -80,7 +82,7 @@ function getUserInfo() {
 
     if (!userName && userId) {
         // Fallback: fetch from API if not in session
-        fetch(`/users/${userId}`)
+        fetch(`${API_BASE}/users/${userId}`)
             .then(response => response.json())
             .then(user => {
                 applyUserName(user.full_name, (user.full_name || user.first_name || 'Student').split(/\s+/)[0]);
@@ -106,7 +108,7 @@ function applyUserName(fullName, firstName) {
 // ── Analytics (stats + 7 day trend) ────────────────────────
 async function loadAnalytics() {
     try {
-        const response = await fetch('/api/student/analytics');
+        const response = await fetch(`${API_BASE}/api/student/analytics`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
         const data = await response.json();
@@ -213,7 +215,7 @@ async function renderCourses() {
     }
 
     try {
-        const response = await fetch(`/studentcourses/${userID}`);
+        const response = await fetch(`${API_BASE}/studentcourses/${userID}`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
         const data = await response.json();
@@ -282,7 +284,7 @@ async function renderCourses() {
 // ── Join a class ───────────────────────────────────────────
 async function validCourseNumber(courseCode) {
     try {
-        const response = await fetch(`/course/code/${encodeURIComponent(courseCode)}`);
+        const response = await fetch(`${API_BASE}/course/code/${encodeURIComponent(courseCode)}`);
         if (response.ok) {
             return await response.json();
         }
@@ -314,7 +316,7 @@ async function joinCourse() {
     const courseId = course.id || course.course_id;
 
     try {
-        const response = await fetch(`/addCourse/${userId}/${courseId}`, { method: 'POST' });
+        const response = await fetch(`${API_BASE}/addCourse/${userId}/${courseId}`, { method: 'POST' });
 
         if (response.ok) {
             showToast('Class joined successfully', 'success');
@@ -363,7 +365,7 @@ function escapeHtml(text) {
 
 // ── Logout ─────────────────────────────────────────────────
 function logout() {
-    fetch('/auth/logout', { method: 'POST' })
+    fetch(`${API_BASE}/auth/logout`, { method: 'POST' })
         .then(res => res.json())
         .then(data => {
             sessionStorage.clear();

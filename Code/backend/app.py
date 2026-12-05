@@ -87,7 +87,7 @@ app.static_url_path = '/static'
 # Configure session secret key (required for Google OAuth)
 app.secret_key = os.environ.get('SECRET_KEY', 'vta-session-secret-key-2026')
 
-CORS(app)
+CORS(app, supports_credentials=True, origins=['https://vta-frontend-8iv97whbg-vta-t18.vercel.app', 'https://vta-cluster.tail999a12.ts.net'])
 
 # Configuration
 app.config['UPLOAD_FOLDER'] = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'uploads')

@@ -1,1 +1,15 @@
-﻿{"version":2}
+﻿{
+  "version": 2,
+  "rewrites": [
+    {"source": "/api/(.*)", "destination": "https://vta-cluster.tail999a12.ts.net/api/$1"},
+    {"source": "/studentcourses/(.*)", "destination": "https://vta-cluster.tail999a12.ts.net/studentcourses/$1"},
+    {"source": "/auth/(.*)", "destination": "https://vta-cluster.tail999a12.ts.net/auth/$1"},
+    {"source": "/users/(.*)", "destination": "https://vta-cluster.tail999a12.ts.net/users/$1"},
+    {"source": "/course/(.*)", "destination": "https://vta-cluster.tail999a12.ts.net/course/$1"},
+    {"source": "/addCourse/(.*)", "destination": "https://vta-cluster.tail999a12.ts.net/addCourse/$1"},
+    {"source": "/drive/(.*)", "destination": "https://vta-cluster.tail999a12.ts.net/drive/$1"},
+    {"source": "/uploads/(.*)", "destination": "https://vta-cluster.tail999a12.ts.net/uploads/$1"},
+    {"source": "/media/(.*)", "destination": "https://vta-cluster.tail999a12.ts.net/media/$1"},
+    {"source": "/pdf/(.*)", "destination": "https://vta-cluster.tail999a12.ts.net/pdf/$1"}
+  ]
+}

@@ -1,7 +1,7 @@
 // CPT_S 421 VTA - Document RAG System
 // Terminal-style chat interface
 
-const API_BASE = '';
+const API_BASE = 'https://vta-cluster.tail999a12.ts.net';
 
 // DOM Elements
 const welcomeScreen = document.getElementById('welcomeScreen');

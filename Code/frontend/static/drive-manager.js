@@ -1,6 +1,8 @@
 // Google Drive Manager for VTA
 // Handles OAuth flow and file selection in the course page
 
+const API_BASE = 'https://vta-cluster.tail999a12.ts.net';
+
 class DriveManager {
     constructor(courseId) {
         this.courseId = courseId;
@@ -13,7 +15,9 @@ class DriveManager {
     // Start OAuth flow - redirect to Google
     async connect() {
         try {
-            const response = await fetch(`/drive/auth?course_id=${this.courseId}`);
+            const response = await fetch(`${API_BASE}/drive/auth?course_id=${this.courseId}`, {
+            credentials: 'include'
+        });
             
             if (response.redirected) {
                 // Redirect to Google
@@ -42,7 +46,9 @@ class DriveManager {
         this.folderId = folderId;
 
         try {
-            const response = await fetch(`/drive/list/${this.courseId}?folder_id=${folderId}`);
+            const response = await fetch(`${API_BASE}/drive/list/${this.courseId}?folder_id=${folderId}`, {
+            credentials: 'include'
+        });
             
             if (response.ok) {
                 const data = await response.json();
@@ -111,9 +117,10 @@ class DriveManager {
                 
                 document.getElementById('driveStatus').textContent = statusText;
                 
-                const response = await fetch(endpoint, {
+                const response = await fetch(`${API_BASE}${endpoint}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
+                    credentials: 'include',
                     body: JSON.stringify({
                         file_id: file.id,
                         file_name: file.name,
@@ -222,7 +229,8 @@ let driveManager = null;
 document.addEventListener('DOMContentLoaded', () => {
     // Get course ID from page
     const courseIdElement = document.getElementById('courseId');
-    const courseId = courseIdElement ? courseIdElement.textContent : 'cpts451';
+    const urlParams = new URLSearchParams(window.location.search);
+    const courseId = courseIdElement ? courseIdElement.textContent.trim() : (urlParams.get('course_id') || 'cpts451');
     
     driveManager = new DriveManager(courseId);
 });
