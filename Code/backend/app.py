@@ -35,6 +35,9 @@ from werkzeug.utils import secure_filename
 # HTTP requests for Node.js API calls
 import requests
 
+# MCQ practice mode
+from Code.backend.mcq_practice import register_practice_routes
+
 # Configure logging
 logging.basicConfig(
     level=logging.INFO,
@@ -5883,6 +5886,9 @@ if __name__ == '__main__':
     # Initialize on startup (only once, not on reloader)
     if not app_state.is_initialized:
         app_state.initialize()
+
+    # Register MCQ practice mode routes
+    register_practice_routes(app, app_state, auth_session, NODE_API_URL)
 
     # Run Flask (disable reloader to prevent double initialization issues)
     app.run(
