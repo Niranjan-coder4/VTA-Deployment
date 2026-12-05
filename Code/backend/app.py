@@ -36,7 +36,7 @@ from werkzeug.utils import secure_filename
 import requests
 
 # MCQ practice mode
-from Code.backend.mcq_practice import register_practice_routes
+from mcq_practice import register_practice_routes
 
 # Configure logging
 logging.basicConfig(
@@ -1170,7 +1170,41 @@ class RAGApplicationState:
         self.vector_store = SimpleVectorStore(
             dimension=self.embedding_manager.get_embedding_dimension()
         )
-        
+
+        # Load existing chunks from Node.js for persistence across Flask restarts
+        try:
+            import requests as _req
+            logger.info(f"Loading vector chunks from {NODE_API_URL}/api/vector-chunks")
+            chunks_resp = _req.get(f"{NODE_API_URL}/api/vector-chunks", timeout=10)
+            if chunks_resp.ok:
+                all_chunks = chunks_resp.json()
+                if all_chunks and isinstance(all_chunks, list) and len(all_chunks) > 0:
+                    class _SimpleDoc:
+                        def __init__(self, page_content, metadata):
+                            self.page_content = page_content
+                            self.metadata = metadata
+                    docs = []
+                    metadatas = []
+                    for chunk in all_chunks:
+                        try:
+                            text = chunk.get('text', '')
+                            metadata = chunk.get('metadata', {}) or {}
+                            metadata['file_id'] = metadata.get('file_id', chunk.get('file_id'))
+                            metadata['file_name'] = chunk.get('file_name')
+                            metadata['course_id'] = metadata.get('course_id', chunk.get('course_id'))
+                            if text and len(text) > 10:
+                                docs.append(_SimpleDoc(page_content=text, metadata=metadata))
+                                metadatas.append(metadata)
+                        except Exception:
+                            pass
+                    if docs:
+                        texts = [d.page_content for d in docs]
+                        embs = self.embedding_manager.embed_documents(texts)
+                        self.vector_store.add_documents(docs, embs, metadatas)
+                        logger.info(f"Loaded {len(docs)} vector chunks from Node.js")
+        except Exception as _load_err:
+            logger.warning(f"Could not load vector chunks from Node.js on startup: {_load_err}")
+
         # Initialize answer generator
         use_model = os.environ.get('USE_MODEL_SERVER', '').lower() in ('1', 'true', 'yes')
         if use_model:
@@ -1304,7 +1338,7 @@ def validate_image_file(file, max_size: int = None) -> Dict[str, Any]:
 # FILE PROCESSING
 # ============================================================================
 
-def process_pdf_multimodal(file_path: str, file_id: str) -> Dict[str, Any]:
+def process_pdf_multimodal(file_path: str, file_id: str, course_id: str = None) -> Dict[str, Any]:
     """
     Process PDF using multimodal extraction to capture text, tables, and images.
 
@@ -1358,6 +1392,14 @@ def process_pdf_multimodal(file_path: str, file_id: str) -> Dict[str, Any]:
         # Separate into LangChain documents for embedding
         documents = [chunk.to_langchain_document() for chunk in chunks]
 
+        # Stamp course_id on chunk metadata for course-scoped retrieval
+        if course_id:
+            for doc in documents:
+                if not hasattr(doc, 'metadata') or not doc.metadata:
+                    doc.metadata = {}
+                doc.metadata['course_id'] = course_id
+                doc.metadata['source_type'] = 'pdf_upload'
+
         # Generate embeddings with error handling
         try:
             embeddings = app_state.embedding_manager.embed_documents(documents)
@@ -1395,6 +1437,30 @@ def process_pdf_multimodal(file_path: str, file_id: str) -> Dict[str, Any]:
         logger.info(f"PDF processed multimodal: {len(chunks)} chunks "
                     f"({element_counts['text']} text, {element_counts['table']} tables, "
                     f"{element_counts['image']} images)")
+
+        # Save document chunks to Node.js for persistence across Flask restarts
+        try:
+            import requests as _req
+            node_chunks = []
+            for i, c in enumerate(chunks):
+                meta = getattr(c, 'metadata', None) or {}
+                node_chunks.append({
+                    'course_id': str(meta.get('course_id', course_id)),
+                    'file_id': str(meta.get('document_id', meta.get('file_id', file_id))),
+                    'file_name': meta.get('filename', os.path.basename(file_path)),
+                    'text': c.page_content if hasattr(c, 'page_content') else str(c),
+                    'chunk_index': meta.get('chunk_index', i),
+                    'embedding': None,
+                    'metadata': meta
+                })
+            if node_chunks:
+                save_resp = _req.post(f"{NODE_API_URL}/api/vector-chunks", json={'chunks': node_chunks}, timeout=30)
+                if save_resp.ok:
+                    logger.info(f"Saved {len(node_chunks)} document chunks to Node.js for course {course_id}")
+                else:
+                    logger.warning(f"Could not save document chunks to Node.js: {save_resp.status_code}")
+        except Exception as save_err:
+            logger.warning(f"Could not save document chunks to Node.js: {save_err}")
 
     except Exception as e:
         logger.error(f"Multimodal PDF processing error: {e}")
@@ -1668,7 +1734,7 @@ def process_uploaded_file(file_path: str, file_id: str, course_id: str = None) -
             if MULTIMODAL_AVAILABLE and app.config.get('USE_MULTIMODAL_PDF', True):
                 try:
                     logger.info(f"Processing PDF with multimodal extraction: {file_path}")
-                    return process_pdf_multimodal(file_path, file_id)
+                    return process_pdf_multimodal(file_path, file_id, course_id)
                 except Exception as multimodal_error:
                     logger.error(f"Multimodal processing failed, falling back to basic: {multimodal_error}")
                     logger.info(f"Processing PDF with basic loader: {file_path}")
@@ -1818,10 +1884,10 @@ def process_uploaded_file(file_path: str, file_id: str, course_id: str = None) -
                     node_chunks.append({
                         'course_id': str(metadata.get('course_id', course_id)),
                         'file_id': str(metadata.get('document_id', file_id)),
-                        'file_name': metadata.get('filename', file_name),
+                        'file_name': metadata.get('filename', filename),
                         'text': c.page_content if hasattr(c, 'page_content') else str(c),
                         'chunk_index': metadata.get('chunk_index', i),
-                        'embedding': embeddings_result[i] if embeddings_result and i < len(embeddings_result) else None,
+                        'embedding': None,
                         'metadata': metadata
                     })
                 if node_chunks:
@@ -3586,7 +3652,7 @@ def save_vectors_to_db():
                     'file_name': m.get('filename', ''),
                     'text': all_docs[i].page_content if hasattr(all_docs[i], 'page_content') else str(all_docs[i]),
                     'chunk_index': i,
-                    'embedding': all_embs[i] if i < len(all_embs) else [],
+                    'embedding': None,
                     'metadata': m
                 }
                 chunks.append(chunk)
@@ -3608,6 +3674,51 @@ def save_vectors_to_db():
     except Exception as e:
         logger.error(f"Save vectors error: {e}")
         return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/vectors/sync-all', methods=['POST'])
+def sync_all_vectors_to_db():
+    """Sync ALL chunks from local vector store to Supabase.
+    Use this if uploads are saving locally but not reaching the database."""
+    try:
+        all_docs = app_state.vector_store.documents
+        all_embs = app_state.vector_store.embeddings
+        all_metas = app_state.vector_store.metadatas
+        
+        if not all_docs:
+            return jsonify({'success': True, 'saved': 0, 'message': 'No chunks in local vector store'})
+        
+        chunks = []
+        for i, m in enumerate(all_metas):
+            chunk = {
+                'course_id': str(m.get('course_id', '')),
+                'file_id': str(m.get('document_id', m.get('file_id', ''))),
+                'file_name': m.get('filename', ''),
+                'text': all_docs[i].page_content if hasattr(all_docs[i], 'page_content') else str(all_docs[i]),
+                'chunk_index': m.get('chunk_index', i),
+                'embedding': None,  # embeddings regenerated on startup; skip to avoid Node.js Float32Array issues
+                'metadata': m
+            }
+            chunks.append(chunk)
+        
+        # Save in batches of 100
+        saved = 0
+        for batch_start in range(0, len(chunks), 100):
+            batch = chunks[batch_start:batch_start + 100]
+            response = requests.post(
+                f"{NODE_API_URL}/api/vector-chunks",
+                json={'chunks': batch},
+                timeout=30
+            )
+            if response.ok:
+                saved += len(batch)
+            else:
+                logger.error(f"Sync batch failed: {response.status_code} {response.text}")
+        
+        return jsonify({'success': True, 'saved': saved, 'total': len(chunks)})
+    except Exception as e:
+        logger.error(f"Sync all vectors error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
 
 @app.route('/api/model/health')
 def model_health():
@@ -5323,7 +5434,7 @@ def embed_drive_file():
                                     'file_name': meta.get('filename', file_name),
                                     'text': text,
                                     'chunk_index': i,
-                                    'embedding': embs[i] if i < len(embs) else None,
+                                    'embedding': None,
                                     'metadata': {
                                         'course_id': course_id,
                                         'document_id': file_id_new,

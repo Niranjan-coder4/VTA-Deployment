@@ -113,8 +113,7 @@ class PracticeError(Exception):
 # ============================================================================
 
 def call_practice_model(system_prompt: str, user_prompt: str,
-                        max_tokens: Optional[int] = None, temperature: Optional[float] = None,
-                        response_format: Optional[Dict[str, Any]] = None) -> str:
+                        max_tokens: Optional[int] = None, temperature: Optional[float] = None) -> str:
     """Call the LLM used for practice mode.
 
     Uses the existing ModelClient (MODEL_SERVER_URL). Set MCQ_MODEL_NAME to
@@ -133,7 +132,7 @@ def call_practice_model(system_prompt: str, user_prompt: str,
         client.temperature = temperature
 
     try:
-        return client.generate(system_prompt, user_prompt, response_format=response_format)
+        return client.generate(system_prompt, user_prompt)
     except ModelClientError as e:
         logger.warning(f"Practice model call failed: {e}")
         raise PracticeError(503, 'model_unavailable', 'Practice mode is not available right now. Please try again later.')
@@ -173,13 +172,8 @@ def _course_chunks(app_state, course_id: str) -> List[Any]:
         meta = _chunk_meta(doc)
         if str(meta.get('course_id')) != str(course_id):
             continue
-        element_type = meta.get('element_type', meta.get('chunk_type', 'text'))
-        if element_type not in (None, 'text'):
-            continue
-        if meta.get('source_type') == 'media_transcript':
-            continue
         text = _chunk_text(doc)
-        if len(text) < MIN_CHUNK_CHARS or _looks_like_worksheet(text):
+        if not text or len(text) < 20:
             continue
         chunks.append(doc)
     return chunks
@@ -332,7 +326,7 @@ def _generate_question(chunks: List[Any], difficulty: str, exclude: List[str], m
             f"Course material:\n\"\"\"\n{context}\n\"\"\"\n\n"
             "Write the JSON now."
         )
-        reply = call_practice_model(SYSTEM_PROMPT, user_prompt, response_format=MCQ_RESPONSE_FORMAT)
+        reply = call_practice_model(SYSTEM_PROMPT, user_prompt)
         calls += 1
         for attempt in range(2):
             try:
@@ -350,7 +344,7 @@ def _generate_question(chunks: List[Any], difficulty: str, exclude: List[str], m
                     "Write every answer out in words. "
                     "Reply again with ONLY the JSON object in the exact shape described."
                 )
-                reply = call_practice_model(SYSTEM_PROMPT, repair_prompt, response_format=MCQ_RESPONSE_FORMAT)
+                reply = call_practice_model(SYSTEM_PROMPT, repair_prompt)
                 calls += 1
         if calls >= max_calls:
             break
@@ -391,7 +385,7 @@ def _generate_visual_question(seeds: List[Any], difficulty: str, exclude: List[s
     system_prompt, user_prompt, response_format = visuals.spec_request(kind, difficulty, text[:MAX_CONTEXT_CHARS])
     for attempt in range(2):
         try:
-            reply = call_practice_model(system_prompt, user_prompt, temperature=0.6, response_format=response_format)
+            reply = call_practice_model(system_prompt, user_prompt, temperature=0.6)
             item = visuals.build_visual_item(kind, _extract_json(reply), difficulty, _has_blocked_words)
             return _shuffle_and_finish(item), seed
         except (ValueError, json.JSONDecodeError) as e:
