@@ -1806,6 +1806,30 @@ def process_uploaded_file(file_path: str, file_id: str, course_id: str = None) -
             result['success'] = True
             result['chunks_created'] = len(chunks)
             
+            # Save document chunks to Node.js for persistence across Flask restarts
+            try:
+                import requests as _req
+                node_chunks = []
+                for i, c in enumerate(chunks):
+                    metadata = c.metadata if hasattr(c, 'metadata') else {}
+                    node_chunks.append({
+                        'course_id': str(metadata.get('course_id', course_id)),
+                        'file_id': str(metadata.get('document_id', file_id)),
+                        'file_name': metadata.get('filename', file_name),
+                        'text': c.page_content if hasattr(c, 'page_content') else str(c),
+                        'chunk_index': metadata.get('chunk_index', i),
+                        'embedding': embeddings_result[i] if embeddings_result and i < len(embeddings_result) else None,
+                        'metadata': metadata
+                    })
+                if node_chunks:
+                    save_resp = _req.post(f"{NODE_API_URL}/api/vector-chunks", json={'chunks': node_chunks}, timeout=30)
+                    if save_resp.ok:
+                        logger.info(f"Saved {len(node_chunks)} document chunks to Node.js for course {course_id}")
+                    else:
+                        logger.warning(f"Could not save document chunks to Node.js: {save_resp.status_code}")
+            except Exception as save_err:
+                logger.warning(f"Could not save document chunks to Node.js: {save_err}")
+            
             # Store file info
             app_state.uploaded_files[file_id] = {
                 'file_path': file_path,
